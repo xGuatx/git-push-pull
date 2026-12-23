@@ -5,6 +5,7 @@ Pipeline Git complete
 
 import os
 import subprocess
+from urllib.parse import quote
 
 
 def normalize_repo_url(url):
@@ -16,8 +17,11 @@ def normalize_repo_url(url):
 def need_pull():
     """Detecte si la branche locale a du retard"""
     subprocess.run(["git", "fetch"], capture_output=True)
-    status = subprocess.run(["git", "status", "-uno"], capture_output=True, text=True)
-    return "Your branch is behind" in status.stdout
+    count = subprocess.run(
+        ["git", "rev-list", "--count", "HEAD..origin/main"], capture_output=True, text=True
+    )
+    # Echec = pas encore de branche main distante
+    return count.returncode == 0 and int(count.stdout) > 0
 
 
 def safe_run(cmd, silent=False, allow_fail=False):
@@ -34,7 +38,7 @@ def safe_run(cmd, silent=False, allow_fail=False):
         raise e
 
 
-def pipeline_git_complete(nom_projet, url_repository, nom_utilisateur, token_acces=None, mode_sync="auto"):
+def pipeline_git_complete(nom_projet, url_repository, nom_utilisateur, token_acces=None, mode_sync="auto", email=None):
 
     try:
         print("=== Pipeline Git Complete ===")
@@ -47,10 +51,13 @@ def pipeline_git_complete(nom_projet, url_repository, nom_utilisateur, token_acc
             print(f"[ERREUR] Le dossier '{nom_projet}' est introuvable.")
             return False
 
-        # 1. Config user.name uniquement
+        # 1. Config user.name, et user.email si fourni
         print("1. Configuration Git...")
         safe_run(["git", "config", "--global", "user.name", nom_utilisateur])
         print(f"[OK] user.name defini  {nom_utilisateur}")
+        if email:
+            safe_run(["git", "config", "--global", "user.email", email])
+            print(f"[OK] user.email defini  {email}")
 
         # 2. Init repo
         print("2. Initialisation du repository local...")
@@ -88,12 +95,12 @@ def pipeline_git_complete(nom_projet, url_repository, nom_utilisateur, token_acc
 
         url_repository = normalize_repo_url(url_repository)
 
-        remote = safe_run(["git", "remote", "get-url", "origin"], allow_fail=True)
+        remote = safe_run(["git", "remote", "get-url", "origin"], silent=True, allow_fail=True)
 
-        if isinstance(remote, subprocess.CalledProcessError):
+        if remote.returncode != 0:
             # Nouveau remote
             if token_acces:
-                url_complete = f"https://{nom_utilisateur}:{token_acces}@{url_repository}"
+                url_complete = f"https://{quote(nom_utilisateur, safe='')}:{quote(token_acces, safe='')}@{url_repository}"
             else:
                 url_complete = f"https://{url_repository}"
 
@@ -102,7 +109,7 @@ def pipeline_git_complete(nom_projet, url_repository, nom_utilisateur, token_acc
         else:
             print("[INFO] Remote deja present  mise a jour")
             if token_acces:
-                url_complete = f"https://{nom_utilisateur}:{token_acces}@{url_repository}"
+                url_complete = f"https://{quote(nom_utilisateur, safe='')}:{quote(token_acces, safe='')}@{url_repository}"
             else:
                 url_complete = f"https://{url_repository}"
 
@@ -161,8 +168,8 @@ def pipeline_git_complete(nom_projet, url_repository, nom_utilisateur, token_acc
             print("[PUSH] Envoi du code...")
             result = safe_run(["git", "push", "-u", "origin", "main"], allow_fail=True)
 
-            if isinstance(result, subprocess.CalledProcessError):
-                print("[ERREUR] Push impossible  un commit distant existe deja.")
+            if result.returncode != 0:
+                print("[ERREUR] Push impossible : commit distant plus recent, acces refuse ou serveur injoignable (voir le message Git).")
                 print(" Solutions : pull / force / suppression du repo GitHub.")
                 return False
 
@@ -172,7 +179,10 @@ def pipeline_git_complete(nom_projet, url_repository, nom_utilisateur, token_acc
         return True
 
     except subprocess.CalledProcessError as e:
-        print(f"[ERREUR] Commande Git echouee : {e}")
+        message = str(e)
+        if token_acces:
+            message = message.replace(quote(token_acces, safe=""), "***")
+        print(f"[ERREUR] Commande Git echouee : {message}")
         print(" Vous devrez peut-etre corriger manuellement.")
         return False
 
@@ -188,10 +198,11 @@ if __name__ == "__main__":
     nom_projet = input("Nom du projet : ")
     url_repo = input("URL du repository (ex: https://github.com/user/repo) : ")
     nom_user = input("Nom d'utilisateur Git : ")
+    email = input("Email Git (vide = garder la configuration actuelle) : ").strip() or None
     token = input("Token (optionnel) : ").strip() or None
     mode = input("Mode (auto/push/pull/force) [auto] : ").strip() or "auto"
 
     print("\nDemarrage de la pipeline...\n")
 
-    pipeline_git_complete(nom_projet, url_repo, nom_user, token_acces=token, mode_sync=mode)
+    pipeline_git_complete(nom_projet, url_repo, nom_user, token_acces=token, mode_sync=mode, email=email)
 

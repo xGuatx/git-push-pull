@@ -8,7 +8,7 @@ I created this complete procedure that automates the entire Git initialization o
 
 ## Features
 
-### `pipeline_git_complete(project_name, repository_url, username, user_email, access_token=None)`
+### `pipeline_git_complete(nom_projet, url_repository, nom_utilisateur, token_acces=None, mode_sync="auto", email=None)`
 
 This procedure automatically executes all the following steps:
 
@@ -16,27 +16,25 @@ This procedure automatically executes all the following steps:
 
 ### 1. Global Git Configuration
 - I configure the global username
-- I configure the global email
+- I configure the global email if one is given
 
 ### 2. Local Repository Initialization
 - I initialize Git (`git init`) if not already done
 - I check if `.git` already exists
 
 ### 3. .gitignore Creation
-- I create a complete `.gitignore` for Python
+- I create a small `.gitignore` for Python if there is none
 - I include exclusions for:
   - Python files (`__pycache__/`, `*.pyc`)
-  - Virtual environments (`venv/`, `env/`)
-  - IDE (`.vscode/`, `.idea/`)
-  - OS (`.DS_Store`, `Thumbs.db`)
-  - Temporary files (`*.tmp`, `*.log`)
+  - Virtual environments (`env/`, `.venv/`)
+  - Logs (`*.log`)
 
 ### 4. Adding Files
 - I add all files to staging (`git add .`)
 
 ### 5. First Commit
 - I check if there are changes to commit
-- I create the initial commit with the message "Initial commit - Project configuration"
+- I create the initial commit with the message "Initial commit - Configuration du projet"
 
 ### 6. Remote Repository Configuration
 - I check if origin already exists
@@ -44,12 +42,14 @@ This procedure automatically executes all the following steps:
 - I handle token authentication if provided
 
 ### 7. Main Branch Configuration
-- I check the current branch
-- I rename it to "main" if necessary
+- I rename the current branch to "main"
 
-### 8. Upstream Stream Setup
-- I execute `git push -u origin main`
-- I configure branch tracking
+### 8. Synchronization
+Depending on `mode_sync`:
+- `auto`: pull if the remote `main` has new commits, push otherwise
+- `push`: `git push -u origin main`
+- `pull`: `git pull origin main` (then a rebase if that fails)
+- `force`: `git push --force`, which **overwrites the remote content**
 
 ### 9. Instructions for Creating an Access Token
 
@@ -94,23 +94,25 @@ Then on the next push, I use the token as the password.
 python3 pipeline_git.py
 ```
 The script will ask me for:
-- Project name
+- Project folder (it must already exist)
 - Repository URL
 - Git username
-- Git email
+- Git email (optional)
 - Access token (optional)
+- Mode (auto/push/pull/force)
 
 ### Programming Mode
 ```python
+import os
 from pipeline_git import pipeline_git_complete
 
 # I execute the pipeline
 result = pipeline_git_complete(
-    project_name="MyProject",
-    repository_url="gitlab.com/username/myproject.git",
-    username="john doe",
-    user_email="johndoe@example.com",
-    access_token="my_secret_token"  # Optional
+    nom_projet="MyProject",
+    url_repository="gitlab.com/username/myproject.git",
+    nom_utilisateur="johndoe",
+    email="johndoe@example.com",  # Optional
+    token_acces=os.environ.get("GIT_TOKEN"),  # Optional
 )
 
 if result:
@@ -121,11 +123,12 @@ else:
 
 ## Parameters
 
-- **project_name** (str): The project/repository name
-- **repository_url** (str): The remote repository URL (without https://)
-- **username** (str): The Git username
-- **user_email** (str): The Git user email
-- **access_token** (str, optional): Access token if available
+- **nom_projet** (str): Path of the existing project folder
+- **url_repository** (str): The remote repository URL (with or without https://)
+- **nom_utilisateur** (str): The Git username
+- **token_acces** (str, optional): Access token if available
+- **mode_sync** (str, optional): `auto` (default), `push`, `pull` or `force`
+- **email** (str, optional): The Git user email; empty keeps the current Git configuration
 
 ## Return Value
 
@@ -155,6 +158,7 @@ This pipeline is perfect when:
 - I never commit a token in the code
 - I use environment variables for tokens
 - I revoke unused tokens
+- A token given to the pipeline is stored in clear text in the project's `.git/config` (remote URL)
 - I use minimal required scopes
 
 ## Technologies Used
